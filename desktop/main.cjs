@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const {pathToFileURL}=require('node:url');
 const {resolveAsset,isAppUrl}=require('./protocol-path.cjs');
 const selfTest=process.argv.includes('--yixu-self-test');
-if(selfTest) app.setPath('userData',path.join(app.getPath('temp'),'yixu-desktop-self-test'));
+if(selfTest) app.setPath('userData',fs.mkdtempSync(path.join(app.getPath('temp'),'yixu-desktop-self-test-')));
 else app.setPath('userData',path.join(app.getPath('appData'),'YiXu-StyleAtlas'));
 app.setName('衣序');
 protocol.registerSchemesAsPrivileged([{scheme:'yixu',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
