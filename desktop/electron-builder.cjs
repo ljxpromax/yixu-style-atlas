@@ -7,6 +7,6 @@ module.exports={
   electronVersion:'45.2.1',
   electronDist:require('node:path').resolve(__dirname,'../node_modules/electron/dist'),
   win:{target:[{target:'portable',arch:['x64']}],icon:'desktop/icon.ico',executableName:'YiXu',signAndEditExecutable:false},
-  portable:{artifactName:'YiXu-0.3.0-Windows-x64.exe'},
+  portable:{artifactName:'YiXu-${version}-Windows-x64.exe'},
   publish:null
 };

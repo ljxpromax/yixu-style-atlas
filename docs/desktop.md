@@ -1,10 +1,10 @@
 # Windows 桌面版
 
-衣序 0.3.0 是 Windows x64 未签名测试版。桌面版将界面、参考图、FashionSigLIP 视觉模型与运行组件一起打包；打开软件不需要网站登录、网页服务器或 Node.js。
+衣序 0.3.1 是 Windows x64 测试版。桌面版内置界面、参考图、FashionSigLIP 视觉模型和运行组件。打开软件不需要网站登录、网页服务器或 Node.js。
 
 ## 打开与体验
 
-双击 `releases/YiXu-0.3.0-Windows-x64.exe`。这是约 184 MB 的便携启动程序，解包时可能需要等待片刻。
+0.3.1 提供源码预发布。按下面的步骤生成未签名的便携程序，再双击 `releases/YiXu-0.3.1-Windows-x64.exe`。 [GitHub 发布页](https://github.com/ljxpromax/yixu-style-atlas/releases)
 
 1. 在“审美学习”中比较两套穿搭，分别积累“愿意穿”和“喜欢看”的选择。
 2. 完成至少两次明确选择，点击“更新我的偏好模型”，训练真实的 768 → 16(tanh) → 1 MLP。
@@ -35,11 +35,17 @@ npm run desktop:pack
 
 如果安装后缺少 `node_modules/electron/dist/electron.exe`，先运行 `node node_modules/electron/install.js`，再打包。首次 `prepare:embeddings` 会下载固定版本的模型到 `work/model-cache/` 并重算参考图特征；桌面构建会使用该固定版本缓存或已有的 `work/models/marqo-fashionSigLIP/`，并检查权重 SHA-256。
 
-输出目标为 `releases/YiXu-0.3.0-Windows-x64.exe`。开发时也可运行 `npm run desktop:build`、`npm run desktop:start`，直接启动构建后的桌面界面。
+输出目标为 `releases/YiXu-0.3.1-Windows-x64.exe`。开发时也可运行 `npm run desktop:build`、`npm run desktop:start`，直接启动构建后的桌面界面。
 
-## 验证记录
+可运行以下命令验证离线功能。
 
-2026-11-06 已完成以下检查：
+```powershell
+node desktop/check.mjs releases/YiXu-0.3.1-Windows-x64.exe
+```
+
+## 0.3.0 历史验证记录
+
+2026-11-06 对 0.3.0 已完成以下检查：
 
 - 37 项自动化测试、TypeScript 类型检查、网页版生产构建通过。
 - 桌面窗口实际打开，首页、参考图片与离线说明正常显示，没有白屏。此次界面检查未覆盖所有交互。
@@ -47,10 +53,4 @@ npm run desktop:pack
 - MLP 排序学习、IndexedDB 保存与读取及“换装未配置”状态检查通过。自检使用独立数据目录，不会加入用户的偏好记录。
 - 检查了 ASAR 中的模型 SHA-256，未混入开发用 `node_modules`。
 
-可复现最终程序自检：
-
-```powershell
-node desktop/check.mjs releases/YiXu-0.3.0-Windows-x64.exe
-```
-
-上述历史便携程序的 SHA-256 为 `68a73ed7b6aa4f980b8e652bbf10c93ae429b9b7baa82d4f76c34c8e0de752f7`。当前源码的复测见 [性能报告](performance.md)。
+0.3.0 便携程序的 SHA-256 为 `68a73ed7b6aa4f980b8e652bbf10c93ae429b9b7baa82d4f76c34c8e0de752f7`。优化后源码的复测见 [性能报告](performance.md)。

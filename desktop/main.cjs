@@ -33,14 +33,16 @@ app.whenReady().then(async()=>{
   session.defaultSession.setPermissionCheckHandler(()=>false);
   // All application/model resources are packaged. No renderer network calls are needed.
   session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:/^https?:/i.test(details.url)}));
-  win=new BrowserWindow({width:1320,height:900,minWidth:900,minHeight:660,title:'衣序 · 个人风格工作室',backgroundColor:'#f7f6f1',show:!selfTest,icon:path.join(__dirname,'icon.png'),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,additionalArguments:selfTest?['--yixu-self-test']:[]}});
+  const rendererArguments=[`--yixu-version=${app.getVersion()}`];
+  if(selfTest) rendererArguments.push('--yixu-self-test');
+  win=new BrowserWindow({width:1320,height:900,minWidth:900,minHeight:660,title:'衣序 · 个人风格工作室',backgroundColor:'#f7f6f1',show:!selfTest,icon:path.join(__dirname,'icon.png'),webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,additionalArguments:rendererArguments}});
   win.webContents.setWindowOpenHandler(({url})=>{external(url);return {action:'deny'};});
   win.webContents.on('will-navigate',(event,url)=>{if(!isAppUrl(url)){event.preventDefault();external(url);}});
   win.webContents.on('will-attach-webview',event=>event.preventDefault());
   win.webContents.on('render-process-gone',()=>{if(!selfTest)dialog.showErrorBox('衣序需要重新打开','页面进程已停止。已保存的本地数据会保留，请重新启动软件。');});
   win.webContents.on('did-fail-load',(_e,code,message,_url,isMainFrame)=>{if(isMainFrame&&!selfTest)dialog.showErrorBox('打开失败',`页面未能加载：${message} (${code})`);});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {label:'衣序',submenu:[{label:'打开数据文件夹',click:()=>void shell.openPath(app.getPath('userData'))},{label:'关于衣序',click:()=>void dialog.showMessageBox(win,{type:'info',title:'衣序',message:'衣序 · Style Atlas 0.3.0',detail:'Windows 桌面测试版\n视觉特征与 MLP 学习可离线运行。\n换装模型尚未连接。\n数据保存在此电脑，和网页版分开。'})},{type:'separator'},{role:'quit',label:'退出'}]},
+    {label:'衣序',submenu:[{label:'打开数据文件夹',click:()=>void shell.openPath(app.getPath('userData'))},{label:'关于衣序',click:()=>void dialog.showMessageBox(win,{type:'info',title:'衣序',message:`衣序 · Style Atlas ${app.getVersion()}`,detail:'Windows 桌面测试版\n视觉特征与 MLP 学习可离线运行。\n换装模型尚未连接。\n数据保存在此电脑，和网页版分开。'})},{type:'separator'},{role:'quit',label:'退出'}]},
     {label:'编辑',submenu:[{role:'undo',label:'撤销'},{role:'redo',label:'重做'},{type:'separator'},{role:'cut',label:'剪切'},{role:'copy',label:'复制'},{role:'paste',label:'粘贴'},{role:'selectAll',label:'全选'}]},
     {label:'查看',submenu:[{role:'reload',label:'重新加载'},{role:'resetZoom',label:'实际大小'},{role:'zoomIn',label:'放大'},{role:'zoomOut',label:'缩小'},{role:'togglefullscreen',label:'全屏'}]}
   ]));

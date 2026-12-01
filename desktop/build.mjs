@@ -9,7 +9,7 @@ const result=spawnSync(process.execPath,['node_modules/vite/bin/vite.js','build'
 if(result.status!==0)process.exit(result.status||1);
 const target=path.join(project,'.desktop-build/app');
 for(const name of ['main.cjs','preload.cjs','protocol-path.cjs'])await fs.copyFile(path.join(project,'desktop',name),path.join(target,name));
-await fs.writeFile(path.join(target,'package.json'),JSON.stringify({name:'yixu-desktop',productName:'衣序',version:'0.3.0',description:'个人风格探索与离线神经网络偏好学习',author:'Style Atlas contributors',main:'main.cjs'},null,2));
+await fs.writeFile(path.join(target,'package.json'),JSON.stringify({name:'yixu-desktop',productName:'衣序',version:'0.3.1',description:'个人风格探索与离线神经网络偏好学习',author:'Style Atlas contributors',main:'main.cjs'},null,2));
 const candidates=['work/models/marqo-fashionSigLIP','work/model-cache/Marqo/marqo-fashionSigLIP/c56244cc94f92419e8369fa71efdaf403b124ce8'].map(dir=>path.join(project,dir));
 let cache;
 for(const dir of candidates){try{await fs.access(path.join(dir,'onnx/vision_model_quantized.onnx'));cache=dir;break;}catch{}}

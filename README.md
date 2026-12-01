@@ -12,7 +12,7 @@ Style Atlas learns two separate outfit rankings from your pairwise choices: what
 
 ## Windows 桌面版
 
-桌面版内置 FashionSigLIP，可离线分析图片、训练 MLP 和保存衣橱，无需网站登录、服务器或 Node.js。按[桌面版说明](docs/desktop.md)构建后，双击输出的便携程序即可运行；目前为 Windows x64 未签名测试版，已通过最终便携程序的解包启动及离线模型自检。
+桌面版内置 FashionSigLIP，可离线分析图片、训练 MLP 和保存衣橱，无需网站登录、服务器或 Node.js。当前 Windows x64 版本为 0.3.1，GitHub 提供源码预发布。按构建说明生成未签名的便携程序后，双击即可运行。 [GitHub 发布页](https://github.com/ljxpromax/yixu-style-atlas/releases) · [桌面构建说明](docs/desktop.md)
 
 数据保存在 `%APPDATA%\YiXu-StyleAtlas`，和网页版分开。重启后需用已保存选择重新训练 MLP；导出档案不含图片。**换装模型尚未连接。** 使用方法、数据备份与构建命令见 [桌面版说明](docs/desktop.md)。
 
