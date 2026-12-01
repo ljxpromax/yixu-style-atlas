@@ -91,7 +91,7 @@ function loadEncoder(): Promise<Encoder> {
   return pending;
 }
 
-async function useEncoder<T>(
+async function withEncoder<T>(
   action: (encoder: Encoder, listener: ProgressListener) => T | Promise<T>,
   onProgress?: ProgressListener, signal?: AbortSignal,
 ): Promise<T> {
@@ -111,14 +111,14 @@ async function useEncoder<T>(
 }
 
 export function prepareVisualEncoder(onProgress?: ProgressListener, signal?: AbortSignal): Promise<void> {
-  return useEncoder(() => undefined, onProgress, signal);
+  return withEncoder(() => undefined, onProgress, signal);
 }
 
 export async function extractImageEmbedding(imageBlob: Blob, onProgress?: ProgressListener, signal?: AbortSignal): Promise<number[]> {
   if (!/^image\/(?:jpeg|png|webp)$/i.test(imageBlob.type) || imageBlob.size === 0 || imageBlob.size > 5 * 1024 * 1024) {
     throw new Error("请选择不超过 5 MB 的 JPG、PNG 或 WebP 图片。");
   }
-  return useEncoder((encoder, listener) => {
+  return withEncoder((encoder, listener) => {
     const task = queue.catch(() => undefined).then(async () => {
       checkAbort(signal);
       listener({ stage: "encoding", message: "正在本地提取图片特征…" });
