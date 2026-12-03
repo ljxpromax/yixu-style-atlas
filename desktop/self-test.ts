@@ -2,6 +2,7 @@ import { extractImageEmbedding, prepareVisualEncoder, VISUAL_MODEL_INFO } from "
 import { runPreferenceJob } from "../app/lib/preference-job";
 import { scorePreference, type Feedback, type TrainingResult } from "../app/lib/preference-mlp";
 import { readLearning, writeLearning } from "../app/lib/learning-storage";
+import { verifyWardrobe } from "./wardrobe-self-test";
 
 async function verifyLearningMigration(image: Blob, embedding: number[], feedback: Feedback[]) {
   const bitmap = await createImageBitmap(image);
@@ -90,12 +91,13 @@ export async function runSelfTest() {
   if (!cancelled) throw new Error("Training worker did not cancel");
 
   await verifyLearningMigration(image, embedding, feedback);
+  const wardrobe = await verifyWardrobe();
   const service = await (await fetch("/api/try-on")).json() as { configured: boolean };
   if (service.configured !== false) throw new Error("Unexpected try-on status");
   return {
     ok: true, embeddingDimensions: embedding.length, cosineWithPrecomputed: cosine,
     trainingPairs: trained.pairCount, trainingLoss: trained.metrics.finalLoss,
-    workerRankingFirst: true, workerCancelled: true, legacyMigration: true, persistence: true,
+    workerRankingFirst: true, workerCancelled: true, legacyMigration: true, persistence: true, wardrobe,
     prewarmMs, encodingMs, tryOnUnconfigured: true, offline: true,
   };
 }

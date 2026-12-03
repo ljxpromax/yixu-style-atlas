@@ -1,7 +1,7 @@
 # Style lookbook asset
 
 - Mode: built-in `image_gen.imagegen`; new image generation, no external images or references.
-- Final asset: `public/images/style-lookbook.png`.
+- Source contact sheet: `public/images/style-lookbook.png`. The app gallery displays the cropped WebP assets in `public/images/looks/`.
 - Actual dimensions: 1536 × 1024 pixels; PNG.
 - Subject: eight fully clothed adult fashion models, arranged in four columns and two rows.
 - Row-major order: minimalist tailoring, cream natural knit/linen, navy stripe/denim, olive outdoor, blush romantic, charcoal avant-garde, red/cobalt streetwear, brown vintage.
