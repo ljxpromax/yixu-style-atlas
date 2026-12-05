@@ -2,9 +2,10 @@ import { extractImageEmbedding, prepareVisualEncoder, VISUAL_MODEL_INFO } from "
 import { runPreferenceJob } from "../app/lib/preference-job";
 import { scorePreference, type Feedback, type TrainingResult } from "../app/lib/preference-mlp";
 import { readLearning, writeLearning } from "../app/lib/learning-storage";
+import { rankingSignature, restoreRankings, type StoredRankings } from "../app/lib/preference-rankings";
 import { verifyWardrobe } from "./wardrobe-self-test";
 
-async function verifyLearningMigration(image: Blob, embedding: number[], feedback: Feedback[]) {
+async function verifyLearningMigration(image: Blob, embedding: number[], feedback: Feedback[], trained: TrainingResult, libraryIds: string[]) {
   const bitmap = await createImageBitmap(image);
   const canvas = document.createElement("canvas");
   canvas.width = bitmap.width;
@@ -26,6 +27,7 @@ async function verifyLearningMigration(image: Blob, embedding: number[], feedbac
 
   const migrated = await readLearning();
   if (!migrated || migrated.modelRevision !== revision || migrated.feedback.length !== 2 ||
+    migrated.rankings !== undefined ||
     migrated.custom.map(item => item.id).join() !== ids.join() ||
     !migrated.custom.every(item => item.image instanceof Blob && item.image.type === "image/jpeg")) {
     throw new Error("Legacy feedback or photos were not migrated in order");
@@ -36,16 +38,42 @@ async function verifyLearningMigration(image: Blob, embedding: number[], feedbac
   if (restored.length !== expected.length || !restored.every((byte, index) => byte === expected[index])) {
     throw new Error("Migrated photo bytes differ");
   }
-  const vote = writeLearning({ ...migrated, feedback: [] });
-  const remove = writeLearning({ ...migrated, custom: migrated.custom.slice(1) });
+  const { rankings: _previous, ...profile } = migrated;
+  const referenceIds = [...libraryIds, ...ids];
+  const featureRevision = "fixture-v1";
+  const signature = rankingSignature(feedback, referenceIds, "wear");
+  const ranking = { signature, referenceIds, result: trained, evaluation: null, evaluationState: "finished" as const };
+  const rankings: StoredRankings = { version: 1, featureRevision, models: { wear: ranking } };
+  await writeLearning({ ...profile, rankings });
+  const edited: Feedback[] = [{ ...feedback[0], choice: "right" }, feedback[1]];
+  const skipped: Feedback[] = [...feedback, { leftId: ids[0], rightId: ids[1], channel: "wear", choice: "skip", createdAt: 3 }];
+  if (rankingSignature(skipped, referenceIds, "wear") !== signature ||
+    rankingSignature(edited, referenceIds, "wear") === signature) throw new Error("Ranking freshness used non-training input or ignored revised labels");
+  await writeLearning({ ...profile, feedback: skipped });
+  const rankAfterVote = await readLearning();
+  if (restoreRankings(rankAfterVote?.rankings, featureRevision, referenceIds, embedding.length).wear?.signature !== signature ||
+    restoreRankings(rankAfterVote?.rankings, "new-dataset", referenceIds, embedding.length).wear) {
+    throw new Error("Stored model did not survive a profile update or a changed feature set accepted old weights");
+  }
+  const badResult = { ...trained, model: { ...trained.model, b1: [NaN] } };
+  const malformed = { ...rankings, models: { wear: { ...ranking, result: badResult } } };
+  if (restoreRankings(malformed, featureRevision, referenceIds, embedding.length).wear) throw new Error("Invalid weights were restored");
+  const vote = writeLearning({ ...profile, feedback: [] });
+  const remove = writeLearning({ ...profile, custom: profile.custom.slice(1) });
   const final = await readLearning();
   await Promise.all([vote, remove]);
   if (final?.feedback.length !== 2 || final.custom.length !== 1 || final.custom[0].id !== ids[1]) {
     throw new Error("Queued updates were not persisted in order");
   }
-  await writeLearning({ ...migrated, feedback: [], custom: [] });
+  if (restoreRankings(final.rankings, featureRevision, [...libraryIds, ids[1]], embedding.length).wear) {
+    throw new Error("Stored ranking retained a removed photo");
+  }
+  await writeLearning({ ...profile, feedback: [], custom: [], rankings: { ...rankings, models: {} } });
   const cleared = await readLearning();
-  if (!cleared || cleared.feedback.length || cleared.custom.length) throw new Error("Reset did not clear both stores");
+  if (!cleared || cleared.feedback.length || cleared.custom.length ||
+    restoreRankings(cleared.rankings, featureRevision, referenceIds, embedding.length).wear) {
+    throw new Error("Reset did not clear the learning data and ranking");
+  }
 }
 
 export async function runSelfTest() {
@@ -90,14 +118,14 @@ export async function runSelfTest() {
   }
   if (!cancelled) throw new Error("Training worker did not cancel");
 
-  await verifyLearningMigration(image, embedding, feedback);
+  await verifyLearningMigration(image, embedding, feedback, trained, Object.keys(features));
   const wardrobe = await verifyWardrobe();
   const service = await (await fetch("/api/try-on")).json() as { configured: boolean };
   if (service.configured !== false) throw new Error("Unexpected try-on status");
   return {
     ok: true, embeddingDimensions: embedding.length, cosineWithPrecomputed: cosine,
     trainingPairs: trained.pairCount, trainingLoss: trained.metrics.finalLoss,
-    workerRankingFirst: true, workerCancelled: true, legacyMigration: true, persistence: true, wardrobe,
+    workerRankingFirst: true, workerCancelled: true, legacyMigration: true, persistence: true, rankingPersistence: true, wardrobe,
     prewarmMs, encodingMs, tryOnUnconfigured: true, offline: true,
   };
 }

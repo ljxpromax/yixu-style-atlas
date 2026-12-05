@@ -1,11 +1,12 @@
 export type StoredReference = { id: string; name: string; image: Blob; embedding: number[] };
-export type LearningSnapshot = { version: 1; modelRevision: string; feedback: unknown[]; custom: StoredReference[] };
-type StoredProfile = Omit<LearningSnapshot, "custom"> & { referenceIds: string[] };
+export type LearningSnapshot = { version: 1; modelRevision: string; feedback: unknown[]; custom: StoredReference[]; rankings?: unknown };
+type StoredProfile = Omit<LearningSnapshot, "custom" | "rankings"> & { referenceIds: string[] };
 
 const DB_NAME = "yixu-learning-v1";
 const PROFILE = "profile";
 const REFERENCES = "references";
 const CURRENT = "current";
+const RANKINGS = "rankings";
 let saved = Promise.resolve();
 
 function migrateReference(value: unknown): StoredReference | null {
@@ -62,7 +63,9 @@ export async function readLearning(): Promise<LearningSnapshot | null> {
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction([PROFILE, REFERENCES], "readonly");
-      const profile = tx.objectStore(PROFILE).get(CURRENT);
+      const profiles = tx.objectStore(PROFILE);
+      const profile = profiles.get(CURRENT);
+      const rankings = profiles.get(RANKINGS);
       const references = tx.objectStore(REFERENCES).getAll();
       tx.oncomplete = () => {
         const stored = profile.result as StoredProfile | undefined;
@@ -70,7 +73,7 @@ export async function readLearning(): Promise<LearningSnapshot | null> {
         const images = new Map<string, StoredReference>(references.result.map(item => [item.id, item]));
         const ids = Array.isArray(stored.referenceIds) ? stored.referenceIds : [];
         const custom = ids.flatMap(id => images.get(id) ?? []);
-        resolve({ version: stored.version, modelRevision: stored.modelRevision, feedback: stored.feedback, custom });
+        resolve({ version: stored.version, modelRevision: stored.modelRevision, feedback: stored.feedback, custom, rankings: rankings.result });
       };
       tx.onabort = () => reject(tx.error ?? new Error("无法读取学习数据。"));
     });
@@ -95,7 +98,9 @@ export function writeLearning(snapshot: LearningSnapshot): Promise<void> {
             if (!previous.delete(item.id)) references.put(item);
           }
           for (const id of previous) references.delete(id);
-          profile.put({ version: snapshot.version, modelRevision: snapshot.modelRevision, feedback: snapshot.feedback, referenceIds }, CURRENT);
+          const updated: StoredProfile = { version: snapshot.version, modelRevision: snapshot.modelRevision, feedback: snapshot.feedback, referenceIds };
+          if (Object.hasOwn(snapshot, "rankings")) profile.put(snapshot.rankings, RANKINGS);
+          profile.put(updated, CURRENT);
         };
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(tx.error ?? new Error("保存未完成。"));

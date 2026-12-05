@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowRight, ArrowUpRight, BrainCircuit, Check, ChevronRight, Compass, Heart, ImagePlus, Info, Layers3, LoaderCircle, Plus, RotateCcw, ScanLine, Shirt, SlidersHorizontal, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { AXES, LOOKS, closestLook, deriveProfile, describeVector, restoreStyleState, type Look, type PreferenceSignal, type SignalType, type StyleVector } from "./lib/style-model";
-import { deleteGarment, getGarmentImage, getGarmentPage, saveGarment, WARDROBE_PAGE_SIZE, type Garment, type GarmentPage } from "./lib/storage";
+import { deleteGarment, getGarmentImage, saveGarment, type Garment } from "./lib/storage";
 
 import { isDesktop } from "./lib/desktop-environment";
 import PreferenceLab from "./preference-lab";
+import { Modal } from "./modal";
+import { useWardrobePage, WardrobePagination, WardrobePicker } from "./wardrobe-picker";
 
 type Page = "learn" | "explore" | "coordinates" | "wardrobe" | "tryon";
 type ServiceStatus = { configured: boolean; providerLabel: string; maxFileBytes?: number; };
@@ -45,12 +47,6 @@ function Radar({ vector, large = false }: { vector: StyleVector | null; large?: 
     {!vector && <><circle cx="140" cy="140" r="3" fill="#acb5a7"/><text x="140" y="164" textAnchor="middle" className="radar-empty">等待你的第一票</text></>}
     <text x="140" y="31" textAnchor="middle">装饰</text><text x="253" y="144" textAnchor="middle">鲜明</text><text x="140" y="254" textAnchor="middle">利落</text><text x="27" y="144" textAnchor="middle">宽松</text>
   </svg>;
-}
-
-function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog ref={ref} className={`modal ${wide ? "modal-wide" : ""}`} onCancel={onClose} onClick={e => { if (e.target === e.currentTarget) onClose(); }} aria-label={title}><div className="modal-heading"><h2>{title}</h2><button className="icon-button" aria-label="关闭弹窗" onClick={onClose}><X size={20}/></button></div>{children}</dialog>;
 }
 
 async function checkImageFile(file: File): Promise<void> {
@@ -183,31 +179,6 @@ function BlobPhoto({ photo, alt, lazy = false }: { photo: Blob; alt: string; laz
   return <img ref={image} alt={alt} loading={lazy ? "lazy" : undefined} decoding="async"/>;
 }
 
-function useWardrobePage(category: string | undefined, index: number, revision: number, thumbnails: boolean) {
-  const key = JSON.stringify([category, index, revision, thumbnails]);
-  const [outcome, setOutcome] = useState<{ key: string; data?: GarmentPage; error?: true }>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void getGarmentPage({ category, index, thumbnails, signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) setOutcome({ key, data });
-    }, () => {
-      if (!controller.signal.aborted) setOutcome({ key, error: true });
-    });
-    return () => controller.abort();
-  }, [category, index, thumbnails, key]);
-  return outcome?.key === key ? outcome : undefined;
-}
-
-function WardrobePagination({ page, onPage }: { page: GarmentPage; onPage: (index: number) => void }) {
-  const pages = Math.ceil(page.matching / WARDROBE_PAGE_SIZE);
-  if (pages <= 1) return null;
-  return <nav className="wardrobe-pagination" aria-label="衣橱分页">
-    <button className="subtle-button" disabled={page.index === 0} onClick={() => onPage(page.index - 1)}>上一页</button>
-    <span>第 {page.index + 1} / {pages} 页</span>
-    <button className="subtle-button" disabled={page.index + 1 >= pages} onClick={() => onPage(page.index + 1)}>下一页</button>
-  </nav>;
-}
-
 function Wardrobe({ category, index, revision, onFilter, onPage, onUpload, onDelete, onPick }: {
   category?: string; index: number; revision: number;
   onFilter: (category?: string) => void; onPage: (index: number) => void; onUpload: () => void;
@@ -258,31 +229,6 @@ function Wardrobe({ category, index, revision, onFilter, onPage, onUpload, onDel
         : "衣橱与风格档案保存在此设备，清除浏览器数据会同时移除记录。"}</span></p>
     </div>
   </>;
-}
-
-function WardrobePicker({ revision, onClose, onPick }: {
-  revision: number; onClose: () => void; onPick: (item: Garment) => Promise<void>;
-}) {
-  const [index, setIndex] = useState(0);
-  const outcome = useWardrobePage(undefined, index, revision, false);
-  const data = outcome?.data;
-  return <Modal title="从衣橱选择衣物" onClose={onClose}>
-    <div className="wardrobe-picker">
-      {!outcome && <p role="status">正在读取衣橱…</p>}
-      {outcome?.error && <p role="alert">衣橱暂时无法读取。</p>}
-      {data?.total === 0 && <p role="status">衣橱还没有衣物。</p>}
-      {data && data.total > 0 && <>
-        <select aria-label="选择要试穿的衣物" value="" onChange={event => {
-          const item = data.items.find(garment => garment.id === event.target.value);
-          if (item) void onPick(item);
-        }}>
-          <option value="">请选择衣物</option>
-          {data.items.map(item => <option key={item.id} value={item.id}>{item.name} · {item.category}</option>)}
-        </select>
-        <WardrobePagination page={data} onPage={setIndex}/>
-      </>}
-    </div>
-  </Modal>;
 }
 
 function GarmentUpload({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
