@@ -77,6 +77,26 @@ test("analytic backpropagation matches central finite differences for every trai
   }
 });
 
+test("reused images contribute the same batch gradient in both comparison positions", async () => {
+  const options = { epochs: 1, hiddenSize: 4, seed: 19, l2: 0.013, learningRate: 0.025 };
+  const initial = createPreferenceModel(3, "wear", options.hiddenSize, options.seed);
+  const comparisons = [vote("a", "b"), vote("b", "c", "right"), vote("a", "d", "right"), vote("b", "d")];
+  const individual = comparisons.map(({ leftId, rightId, choice }) =>
+    mlpPairLossAndGradient(initial, features[leftId], features[rightId], choice === "left", options.l2),
+  );
+  const { model, metrics } = await trainPreferenceModel(features, comparisons, "wear", options);
+  assert.ok(model);
+  const averageLoss = individual.reduce((sum, { loss }) => sum + loss, 0) / comparisons.length;
+  assert.ok(Math.abs(metrics.initialLoss - averageLoss) < 1e-12);
+  for (const key of ["w1", "b1", "w2"]) {
+    for (const [index, weight] of initial[key].entries()) {
+      const gradient = individual.reduce((sum, pair) => sum + pair.gradient[key][index], 0) / comparisons.length;
+      const expected = weight - options.learningRate * gradient / (Math.abs(gradient) + 1e-8);
+      assert.ok(Math.abs(model[key][index] - expected) < 1e-12, `${key}[${index}]`);
+    }
+  }
+});
+
 test("neither, skipped, missing and malformed pairs never create a preference target", async () => {
   const result = await trainPreferenceModel(features, [vote("a", "b", "neither"), vote("a", "c", "skip"), vote("x", "b")], "wear");
   assert.equal(result.model, null);

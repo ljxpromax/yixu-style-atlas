@@ -278,21 +278,36 @@ function zeros(model: MLPModel): ModelGradient {
 function objective(model: MLPModel, pairs: PreparedPair[], l2: number): { loss: number; gradient: ModelGradient } {
   const gradient = zeros(model);
   const inverseCount = 1 / pairs.length;
+  const images = new Map<readonly number[], { hidden: number[]; score: number; scoreGradient: number }>();
+
+  function activations(feature: readonly number[]) {
+    const cached = images.get(feature);
+    if (cached) return cached;
+    const entry = { ...forward(model, feature), scoreGradient: 0 };
+    images.set(feature, entry);
+    return entry;
+  }
+
   let loss = 0;
   for (const pair of pairs) {
-    const left = forward(model, pair.left);
-    const right = forward(model, pair.right);
+    const left = activations(pair.left);
+    const right = activations(pair.right);
     const difference = left.score - right.score;
     loss += (softplus(difference) - pair.target * difference) * inverseCount;
     const delta = (sigmoid(difference) - pair.target) * inverseCount;
+    left.scoreGradient += delta;
+    right.scoreGradient -= delta;
+  }
+
+  // Batch weights stay fixed, so each image can backpropagate all its pair contributions together.
+  for (const [feature, { hidden, scoreGradient }] of images) {
     for (let h = 0; h < model.hiddenSize; h++) {
-      gradient.w2[h] += delta * (left.hidden[h] - right.hidden[h]);
-      const leftDelta = delta * model.w2[h] * (1 - left.hidden[h] * left.hidden[h]);
-      const rightDelta = -delta * model.w2[h] * (1 - right.hidden[h] * right.hidden[h]);
-      gradient.b1[h] += leftDelta + rightDelta;
+      gradient.w2[h] += scoreGradient * hidden[h];
+      const hiddenGradient = scoreGradient * model.w2[h] * (1 - hidden[h] * hidden[h]);
+      gradient.b1[h] += hiddenGradient;
       const offset = h * model.inputSize;
       for (let d = 0; d < model.inputSize; d++) {
-        gradient.w1[offset + d] += leftDelta * pair.left[d] + rightDelta * pair.right[d];
+        gradient.w1[offset + d] += hiddenGradient * feature[d];
       }
     }
   }
