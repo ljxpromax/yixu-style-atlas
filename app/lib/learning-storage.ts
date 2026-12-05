@@ -1,4 +1,11 @@
-export type StoredReference = { id: string; name: string; image: Blob; embedding: number[] };
+export type StoredReference = {
+  id: string;
+  name: string;
+  image: Blob;
+  embedding: number[];
+  sourceDigest?: string;
+  photoDigest?: string;
+};
 export type LearningSnapshot = { version: 1; modelRevision: string; feedback: unknown[]; custom: StoredReference[]; rankings?: unknown };
 type StoredProfile = Omit<LearningSnapshot, "custom" | "rankings"> & { referenceIds: string[] };
 

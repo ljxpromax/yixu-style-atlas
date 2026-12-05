@@ -14,7 +14,7 @@ import { getGarmentImage } from "./lib/storage";
 import { WardrobePicker } from "./wardrobe-picker";
 
 type Reference = { id: string; name: string; image: string; embedding: number[]; custom?: boolean };
-type CustomReference = Reference & { custom: true; photo: Blob };
+type CustomReference = Reference & { custom: true; photo: Blob } & Pick<StoredReference, "sourceDigest" | "photoDigest">;
 type TrainingJob = { controller: AbortController; referenceIds: string[] };
 type ImportSource = { name: string; read: () => Blob | Promise<Blob> };
 type ImportProgress = { index: number; total: number; name: string };
@@ -30,8 +30,19 @@ function fixtureRevision(data: string) {
   return `${data.length}-${hash >>> 0}`;
 }
 
-function referenceFromPhoto({ id, name, image, embedding }: StoredReference): CustomReference {
-  return { id, name: name.slice(0, 60), image: URL.createObjectURL(image), embedding, custom: true, photo: image };
+const isDigest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+
+function referenceFromPhoto({ id, name, image, embedding, sourceDigest, photoDigest }: StoredReference): CustomReference {
+  return {
+    id, name: name.slice(0, 60), image: URL.createObjectURL(image), embedding, custom: true, photo: image,
+    ...(isDigest(sourceDigest) && { sourceDigest }),
+    ...(isDigest(photoDigest) && { photoDigest }),
+  };
+}
+
+async function digestPhoto(photo: Blob) {
+  const bytes = await crypto.subtle.digest("SHA-256", await photo.arrayBuffer());
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function choosePair(references: Reference[], feedback: Feedback[], channel: PreferenceChannel): [Reference, Reference] | null {
@@ -50,7 +61,6 @@ function choosePair(references: Reference[], feedback: Feedback[], channel: Pref
 }
 
 async function readReference(file: Blob): Promise<Blob> {
-  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size === 0 || file.size > 5 * 1024 * 1024) throw new Error("请选择 5 MB 以内的 JPG、PNG 或 WebP 图片。");
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -171,7 +181,7 @@ export default function PreferenceLab() {
     restoredProfile.current = undefined;
     if (!rankings && restored?.feedback === feedback && restored.custom === custom) return;
     let alive = true;
-    const photos = custom.map(({ id, name, photo, embedding }) => ({ id, name, image: photo, embedding }));
+    const photos = custom.map(({ id, name, photo, embedding, sourceDigest, photoDigest }) => ({ id, name, image: photo, embedding, sourceDigest, photoDigest }));
     void writeLearning({ version: 1, modelRevision: VISUAL_MODEL_INFO.revision, feedback, custom: photos, ...(rankings && { rankings }) }).then(() => {
       if (rankings) savedRankings.current = learned;
     }).catch(() => {
@@ -252,38 +262,74 @@ export default function PreferenceLab() {
     const available = MAX_CUSTOM - custom.length;
     if (available <= 0) { setError(`当前最多保存 ${MAX_CUSTOM} 张自选参考图，请先移除一些。`); return; }
     const controller = new AbortController();
+    const { signal } = controller;
     encodeAbort.current = controller;
+    const sourceDigests = new Set(custom.flatMap(reference => reference.sourceDigest ?? []));
+    let photoDigests: Set<string> | undefined;
     let added = 0;
     let inspected = 0;
+    let duplicates = 0;
     const failures: string[] = [];
     setError("");
     try {
       for (const [index, source] of sources.entries()) {
-        if (controller.signal.aborted || added >= available) break;
+        if (signal.aborted || added >= available) break;
         inspected++;
         setImportProgress({ index: index + 1, total: sources.length, name: source.name });
         setEncoderProgress({ stage: "loading", message: "正在读取图片…" });
         await new Promise(resolve => setTimeout(resolve, 0));
         try {
-          controller.signal.throwIfAborted();
-          const image = await readReference(await source.read());
-          const embedding = await extractImageEmbedding(image, setEncoderProgress, controller.signal);
-          controller.signal.throwIfAborted();
-          const reference = referenceFromPhoto({ id: `custom-${crypto.randomUUID()}`, name: source.name, image, embedding });
+          signal.throwIfAborted();
+          const file = await source.read();
+          signal.throwIfAborted();
+          if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+            throw new Error("请选择 5 MB 以内的 JPG、PNG 或 WebP 图片。");
+          }
+          const sourceDigest = await digestPhoto(file);
+          signal.throwIfAborted();
+          if (sourceDigests.has(sourceDigest)) {
+            duplicates++;
+            continue;
+          }
+
+          const image = await readReference(file);
+          signal.throwIfAborted();
+          const photoDigest = await digestPhoto(image);
+          if (!photoDigests) {
+            const savedPhotos = new Set<string>();
+            for (const reference of custom) {
+              signal.throwIfAborted();
+              // Older records only have the processed JPEG.
+              savedPhotos.add(reference.photoDigest ?? await digestPhoto(reference.photo));
+            }
+            photoDigests = savedPhotos;
+          }
+          signal.throwIfAborted();
+          if (photoDigests.has(photoDigest) || photoDigests.has(sourceDigest)) {
+            sourceDigests.add(sourceDigest);
+            duplicates++;
+            continue;
+          }
+
+          const embedding = await extractImageEmbedding(image, setEncoderProgress, signal);
+          signal.throwIfAborted();
+          const reference = referenceFromPhoto({ id: `custom-${crypto.randomUUID()}`, name: source.name, image, embedding, sourceDigest, photoDigest });
+          sourceDigests.add(sourceDigest);
+          photoDigests.add(photoDigest);
           photoUrls.current.add(reference.image);
           setCustom(current => [...current, reference]);
           added++;
         } catch (error) {
-          if (controller.signal.aborted) break;
+          if (signal.aborted) break;
           failures.push(`${source.name}（${(error as Error).message}）`);
         }
       }
       if (encodeAbort.current !== controller) return;
       const overLimit = sources.length - inspected;
-      if (controller.signal.aborted) {
+      if (signal.aborted) {
         setStatus(`已取消导入，已添加的 ${added} 张图片已保留。`);
       } else {
-        setStatus(`已添加 ${added} 张参考图。${overLimit ? `达到 ${MAX_CUSTOM} 张上限，未处理 ${overLimit} 张。` : ""}`);
+        setStatus(`已添加 ${added} 张参考图。${duplicates ? `已跳过 ${duplicates} 张重复图片。` : ""}${overLimit ? `达到 ${MAX_CUSTOM} 张上限，未处理 ${overLimit} 张。` : ""}`);
       }
       if (failures.length) {
         setError(`${failures.length} 张图片未能添加：${failures.slice(0, 3).join("、")}${failures.length > 3 ? "等。" : ""}`);
@@ -399,7 +445,7 @@ export default function PreferenceLab() {
           {encoderProgress?.progress != null && <progress className="lab-progress" value={encoderProgress.progress} max={100}/>}
           <button className="subtle-button" onClick={cancelAnalysis}><X size={12}/>{importProgress ? "取消导入" : "取消准备"}</button>
         </div>}
-        <div className="lab-gallery">{references.map((r, i) => <div key={r.id}><img src={r.image} alt={r.name} loading="lazy"/><span title={r.name}>{String(i + 1).padStart(2, "0")} · {r.name}</span>{r.custom && <button disabled={training} onClick={() => removeReference(r.id)} aria-label={`移除参考图${r.name}`}><Trash2 size={12}/></button>}</div>)}</div>
+        <div className="lab-gallery">{references.map((r, i) => <div key={r.id}><img src={r.image} alt={r.name} loading="lazy"/><span title={r.name}>{String(i + 1).padStart(2, "0")} · {r.name}</span>{r.custom && <button disabled={training || !!importProgress} onClick={() => removeReference(r.id)} aria-label={`移除参考图${r.name}`}><Trash2 size={12}/></button>}</div>)}</div>
         <p className="lab-footer-note">{isDesktop() ? "选择与自选图片保存在此电脑的软件数据目录，和网页版分开。" : "选择与自选图片保存在当前浏览器，清除浏览器数据会移除它们。"}导出包含特征、选择与训练权重，不包含图片。原有“参考坐标”仍基于人工标注，用来解释风格，未混作神经网络输出。</p>
       </section>
       {wardrobePicker && <WardrobePicker purpose="learning" onClose={() => setWardrobePicker(false)} onPick={item => {
